@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seismic Private Box</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #171f21;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            background-color: #212b2d;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            width: 400px;
+            margin-bottom: 1rem;
+        }
+
+        h1 {
+            text-align: center;
+            color: #ffc75e;
+            margin-bottom: 1.5rem;
+            font-size: 1.75rem;
+        }
+
+        .card {
+            background-color: #2a3537;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin-bottom: 1rem;
+            border: 1px solid #3a4547;
+        }
+
+        .label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+            margin-bottom: 0.25rem;
+        }
+
+        .value {
+            font-size: 1.25rem;
+            font-weight: bold;
+            color: #f8fafc;
+        }
+
+        input {
+            width: 100%;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+            border-radius: 0.5rem;
+            border: 1px solid #3a4547;
+            background-color: #171f21;
+            color: white;
+            box-sizing: border-box;
+        }
+
+        button {
+            width: 100%;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            margin-bottom: 0.5rem;
+        }
+
+        .btn-primary {
+            background-color: #ffc75e;
+            color: #171f21;
+        }
+
+        .btn-primary:hover {
+            background-color: #ffb83d;
+        }
+
+        .btn-secondary {
+            background-color: #475569;
+            color: #e2e8f0;
+        }
+
+        .btn-secondary:hover {
+            background-color: #334155;
+        }
+
+        .status {
+            text-align: center;
+            margin-top: 1rem;
+            font-size: 0.875rem;
+            color: #94a3b8;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 1rem;
+            color: #94a3b8;
+            font-size: 0.875rem;
+            margin-top: auto;
+        }
+
+        .footer a {
+            color: #ffc75e;
+            text-decoration: none;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>📦 Private Box</h1>
+
+        <div class="card">
+            <div class="label">Your Address</div>
+            <div class="value" id="userAddress" style="font-size: 0.9rem; word-break: break-all;">Not Connected</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Encrypted Balance (Decrypted for You)</div>
+            <div class="value" id="balance">0.0 ETH</div>
+            <button class="btn-secondary" onclick="updateBalance()" style="margin-top: 0.5rem; font-size: 0.8rem;">🔄
+                Refresh Balance</button>
+            <div style="font-size: 0.7rem; color: #94a3b8; margin-top: 0.5rem;">
+                Note: Balance decryption may require special Seismic wallet features.
+                Check contract ETH balance to verify deposits.
+            </div>
+        </div>
+
+        <div class="actions">
+            <input type="number" id="amount" placeholder="Amount in ETH" step="0.01">
+            <input type="text" id="recipient" placeholder="Recipient Address (for Transfer)">
+
+            <button class="btn-primary" onclick="deposit()">💰 Deposit (Shield)</button>
+            <button class="btn-primary" onclick="transfer()">💸 Transfer (Private)</button>
+            <button class="btn-secondary" onclick="withdraw()">🏦 Withdraw (Unshield)</button>
+        </div>
+
+        <div class="status" id="status">Ready to connect</div>
+        <button class="btn-secondary" onclick="connectWallet()" style="margin-top: 1rem;">🔌 Connect Wallet</button>
+    </div>
+
+    <script>
+        const CONTRACT_ADDRESS = "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0";
+        const ABI = [
+            "function deposit() external payable",
+            "function transfer(address to, uint256 amount) external", // Note: suint256 treated as uint256 in ABI for now
+            "function withdraw(uint256 amount) external",
+            "function getBalance() external view returns (uint256)"
+        ];
+
+        let provider, signer, contract;
+
+        async function connectWallet() {
+            try {
+                // Check if MetaMask or another wallet is installed
+                if (typeof window.ethereum === 'undefined') {
+                    setStatus("Please install MetaMask or another Web3 wallet!");
+                    return;
+                }
+
+                // Request account access
+                await window.ethereum.request({ method: 'eth_requestAccounts' });
+
+                // Create provider from browser wallet
+                provider = new ethers.BrowserProvider(window.ethereum);
+                signer = await provider.getSigner();
+
+                const address = await signer.getAddress();
+                document.getElementById("userAddress").innerText = address;
+
+                // Check if connected to the right network (Seismic Testnet Chain ID: 5124)
+                const network = await provider.getNetwork();
+                if (network.chainId !== 5124n) {
+                    setStatus("Please switch to Seismic Testnet (Chain ID: 5124)");
+                    // Optionally, try to switch network automatically
+                    try {
+                        await window.ethereum.request({
+                            method: 'wallet_switchEthereumChain',
+                            params: [{ chainId: '0x1404' }], // 5124 in hex
+                        });
+                    } catch (switchError) {
+                        // If network doesn't exist, add it
+                        if (switchError.code === 4902) {
+                            try {
+                                await window.ethereum.request({
+                                    method: 'wallet_addEthereumChain',
+                                    params: [{
+                                        chainId: '0x1404',
+                                        chainName: 'Seismic Testnet',
+                                        nativeCurrency: {
+                                            name: 'ETH',
+                                            symbol: 'ETH',
+                                            decimals: 18
+                                        },
+                                        rpcUrls: ['https://internal-testnet.seismictest.net/rpc'],
+                                        blockExplorerUrls: null
+                                    }],
+                                });
+                            } catch (addError) {
+                                setStatus("Failed to add Seismic Testnet. Please add manually.");
+                                return;
+                            }
+                        } else {
+                            throw switchError;
+                        }
+                    }
+                }
+
+                contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+                updateBalance();
+                setStatus("Connected to Seismic Testnet!");
+            } catch (err) {
+                console.error(err);
+                setStatus("Error connecting: " + err.message);
+            }
+        }
+
+        async function updateBalance() {
+            if (!contract) {
+                console.log("Contract not initialized");
+                return;
+            }
+            try {
+                setStatus("Fetching balance...");
+                const balance = await contract.getBalance();
+                console.log("Raw balance:", balance);
+                const formattedBalance = ethers.formatEther(balance);
+                console.log("Formatted balance:", formattedBalance);
+                document.getElementById("balance").innerText = formattedBalance + " ETH";
+                setStatus("Balance updated!");
+            } catch (err) {
+                console.error("Error fetching balance:", err);
+                setStatus("Error fetching balance: " + err.message);
+                // Show 0 if error
+                document.getElementById("balance").innerText = "0.0 ETH (error - check console)";
+            }
+        }
+
+        async function deposit() {
+            if (!contract) return;
+            const amount = document.getElementById("amount").value;
+            if (!amount) return setStatus("Enter amount");
+
+            try {
+                setStatus("Depositing...");
+                const tx = await contract.deposit({ value: ethers.parseEther(amount) });
+                await tx.wait();
+                setStatus("Deposit successful!");
+                updateBalance();
+            } catch (err) {
+                console.error(err);
+                setStatus("Error: " + err.message);
+            }
+        }
+
+        async function transfer() {
+            if (!contract) return;
+            const amount = document.getElementById("amount").value;
+            const to = document.getElementById("recipient").value;
+            if (!amount || !to) return setStatus("Enter amount and recipient");
+
+            try {
+                setStatus("Transferring privately...");
+                // Note: In a real Seismic app, we'd need to handle suint256 encryption client-side
+                // For this demo, we're passing the value and letting the node handle it
+                const tx = await contract.transfer(to, ethers.parseEther(amount));
+                await tx.wait();
+                setStatus("Transfer successful!");
+                updateBalance();
+            } catch (err) {
+                console.error(err);
+                setStatus("Error: " + err.message);
+            }
+        }
+
+        async function withdraw() {
+            if (!contract) return;
+            const amount = document.getElementById("amount").value;
+            if (!amount) return setStatus("Enter amount");
+
+            try {
+                setStatus("Withdrawing...");
+                const tx = await contract.withdraw(ethers.parseEther(amount));
+                await tx.wait();
+                setStatus("Withdrawal successful!");
+                updateBalance();
+            } catch (err) {
+                console.error(err);
+                setStatus("Error: " + err.message);
+            }
+        }
+
+        function setStatus(msg) {
+            document.getElementById("status").innerText = msg;
+        }
+    </script>
+
+    <div class="footer">
+        ⚡ Powered by <a href="https://seismic.systems" target="_blank">Seismic</a>
+    </div>
+</body>
+
+</html>
